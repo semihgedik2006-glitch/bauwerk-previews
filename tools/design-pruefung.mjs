@@ -77,6 +77,7 @@ function messenImBrowser({ breite, profil }) {
   const sichtbar = (el) => {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return false;
+    if (el.checkVisibility && !el.checkVisibility()) return false;
     const c = getComputedStyle(el);
     return c.visibility !== "hidden" && c.display !== "none" && Number(c.opacity) > 0.05 && !el.closest("[hidden],[inert],[aria-hidden=true]");
   };
@@ -101,6 +102,74 @@ function messenImBrowser({ breite, profil }) {
   else if (/user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?\b/.test(meta.content)) melde("fehler", "Barrierefreiheit", "Zoomen ist gesperrt (user-scalable/maximum-scale)");
   if (!doc.lang) melde("fehler", "Barrierefreiheit", "<html lang> fehlt");
   if (!document.title.trim()) melde("warnung", "Barrierefreiheit", "<title> ist leer");
+  if (profil !== "nox" && !document.querySelector('meta[property="og:image"],meta[name="twitter:image"]')) melde("warnung", "Feinschliff", "Vorschaubild fehlt (og:image), geteilte Links zeigen kein Bild");
+  if (profil !== "nox" && !document.querySelector('meta[name=description]')) melde("warnung", "Feinschliff", "meta description fehlt");
+  try { for (const s of document.styleSheets) for (const regel of s.cssRules) if (/(^|[\s;{])(min-)?height:\s*100vh/.test(regel.cssText)) { melde("warnung", "Feinschliff", `100vh in „${(regel.selectorText || "").slice(0, 40)}“, springt am Handy, besser 100svh/100dvh`); throw 0; } } catch {}
+  for (const k of [...document.querySelectorAll("button,[role=button],a.knopf,.btn")].filter(sichtbar).slice(0, 200)) {
+    const c = getComputedStyle(k), zeile = parseFloat(c.lineHeight) || parseFloat(c.fontSize) * 1.25;
+    const rg = document.createRange(); rg.selectNodeContents(k);
+    const zeilen = new Set([...rg.getClientRects()].filter((q) => q.width > 1).map((q) => Math.round(q.top))).size;
+    if ((k.innerText || "").trim().includes(" ") && zeilen > 1 && rg.getBoundingClientRect().height > zeile * 1.5) { melde("warnung", "Feinschliff", "Knopftext bricht in zwei Zeilen um", k); break; }
+  }
+  let duenn = 0;
+  for (const e of document.body.querySelectorAll("*")) {
+    if (duenn >= 3 || !sichtbar(e) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    const c = getComputedStyle(e);
+    if (parseFloat(c.fontSize) < 14 && Number(c.fontWeight) < 400) { duenn++; melde("warnung", "Feinschliff", `dünne Schrift (${c.fontWeight}) bei ${parseFloat(c.fontSize)}px, unter 14px mindestens 400`, e); }
+  }
+
+  if (mobil) {
+    let klein16 = 0;
+    for (const f of document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=submit]):not([type=button]),textarea,select")) {
+      if (!sichtbar(f) || f.disabled || f.readOnly) continue;
+      const g = parseFloat(getComputedStyle(f).fontSize);
+      if (g < 16 && klein16++ < 3) melde("fehler", "Handy", `Eingabefeld mit ${g}px Schrift, unter 16px zoomt das iPhone beim Antippen`, f);
+    }
+  }
+  let felder = 0;
+  for (const f of document.querySelectorAll("input:not([type=hidden])")) {
+    if (felder >= 4 || !sichtbar(f)) continue;
+    const typ = (f.getAttribute("type") || "text").toLowerCase();
+    if (typ !== "text") continue;
+    const kenn = `${f.name} ${f.id} ${f.autocomplete} ${f.placeholder} ${[...(f.labels || [])].map((l) => l.textContent).join(" ")}`.toLowerCase();
+    if (/e-?mail/.test(kenn) && !/email/.test(f.inputMode)) { felder++; melde("warnung", "Handy", "Feld für E-Mail ohne type=\"email\", das Handy zeigt die falsche Tastatur", f); }
+    else if (/\b(code|otp|tan|pin)\b/.test(kenn) && f.autocomplete !== "one-time-code") { felder++; melde("warnung", "Handy", "Code-Feld ohne autocomplete=\"one-time-code\", der Code aus der SMS wird nicht vorgeschlagen", f); }
+    else if (/betrag|preis|summe|euro|stunden|anzahl|menge|plz|postleitzahl|telefon|handy|mobil|nummer|alter|gewicht|\bjahr\b/.test(kenn) && !f.inputMode) { felder++; melde("warnung", "Handy", "Zahlenfeld ohne inputmode (numeric, decimal oder tel), das Handy zeigt die Buchstaben-Tastatur", f); }
+  }
+  const hover = [], bewegung = new Set();
+  const durch = (regeln, inHover) => { for (const r of regeln) {
+    if (r.media && r.cssRules) { durch(r.cssRules, inHover || /hover\s*:\s*hover|any-hover\s*:\s*hover|pointer\s*:\s*fine/.test(r.media.mediaText)); continue; }
+    if (r.cssRules && !r.selectorText) { durch(r.cssRules, inHover); continue; }
+    if (!r.selectorText) continue;
+    if (!inHover && /:hover/.test(r.selectorText) && r.style && [...r.style].some((p) => !/^(cursor|transition)/.test(p))) hover.push(r.selectorText);
+    const tp = r.style?.transitionProperty || "";
+    if (/(^|,\s*)(width|height|padding|margin|top|left|right|bottom|font-size|max-height)(\s*,|$)/.test(tp)) bewegung.add(r.selectorText);
+  } };
+  try { for (const s of document.styleSheets) durch(s.cssRules, false); } catch {}
+  if (mobil && hover.length) melde("warnung", "Handy", `${hover.length} Hover-Regeln außerhalb von @media (hover: hover), am Handy bleiben sie nach dem Tippen hängen (z. B. „${hover[0].slice(0, 40)}“)`);
+  if (bewegung.size) melde("warnung", "Bewegung", `Übergang auf Größe oder Lage statt transform in ${bewegung.size} Regel(n) (z. B. „${[...bewegung][0].slice(0, 40)}“), ruckelt`);
+  for (const d of document.querySelectorAll("dialog[open],[role=dialog],[role=menu],[role=listbox],.menu,.menue,.popover,.blatt,.sheet")) {
+    if (!sichtbar(d)) continue;
+    const s = getComputedStyle(d);
+    if (/auto|scroll/.test(s.overflowY) && d.scrollHeight > d.clientHeight + 2 && s.overscrollBehaviorY !== "contain" && s.overscrollBehaviorY !== "none") { melde("warnung", "Handy", "scrollbares Menü oder Fenster ohne overscroll-behavior: contain, am Ende scrollt die Seite dahinter mit", d); break; }
+  }
+  let ziffern = 0, zahlen = 0, zahlEl = null;
+  for (const e of document.body.querySelectorAll("td,th,li,dd,span,strong,b,output,data,p,div")) {
+    if (e.children.length || !sichtbar(e)) continue;
+    const t = (e.textContent || "").trim();
+    if (t.length < 3 || t.length > 24 || !/\d.*\d/.test(t) || !/^[\d\s.,:%€$£+\-−–/h()ca~≈]+$/i.test(t)) continue;
+    zahlen++;
+    if (!/tabular-nums/.test(getComputedStyle(e).fontVariantNumeric)) { ziffern++; zahlEl ??= e; }
+  }
+  if (zahlen >= 4 && ziffern / zahlen > 0.5) melde("warnung", "Feinschliff", `${ziffern} von ${zahlen} Zahlen ohne gleich breite Ziffern (font-variant-numeric: tabular-nums), Spalten springen`, zahlEl);
+  if (/^de/i.test(doc.lang)) {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) {
+      const p = w.currentNode.parentElement;
+      if (!p || p.closest("script,style,code,pre,textarea,input,[contenteditable]") || !sichtbar(p)) continue;
+      if (/(^|[\s(])"[^"\n]{2,60}"/.test(w.currentNode.textContent)) { melde("warnung", "Feinschliff", "gerade Anführungszeichen im Text, auf Deutsch „…“", p); break; }
+    }
+  }
 
   const ziele = [...document.querySelectorAll('a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=switch],[role=checkbox],[tabindex]:not([tabindex="-1"])')].filter(sichtbar);
   const name = (el) => {
@@ -265,14 +334,14 @@ function messenImBrowser({ breite, profil }) {
   if (alle.length > 24) melde("warnung", "Abstände", `${alle.length} verschiedene Abstandswerte, eine ruhige Seite kommt mit etwa 8 bis 12 aus`);
 
   if (profil === "nox") {
-    const glasOk = /kopf|header|menu|menü|leiste|hinweis|toast|dialog|popover|befehl|insel|bar|blatt|sheet|nav/i;
+    const glasOk = /kopf|header|menu|menü|leiste|hinweis|toast|dialog|popover|befehl|insel|bar|blatt|sheet|nav|panel|fokus|fragen/i;
     const elemente = [...document.body.querySelectorAll("*")].filter(sichtbar);
     const gesperrt = new Set();
     for (const e of elemente.slice(0, 3000)) {
       const s = getComputedStyle(e);
       const kenn = `${e.tagName} ${e.id} ${e.className} ${e.getAttribute("role") || ""}`;
       if (s.backdropFilter && s.backdropFilter !== "none" && !/^(HEADER|NAV|DIALOG)/.test(kenn) && !glasOk.test(kenn) && !/dialog|menu|toolbar|status|alert/.test(e.getAttribute("role") || ""))
-        melde("warnung", "Apple-Look", "Glas (backdrop-filter) außerhalb von Kopfleiste, Menü, Befehlsleiste oder Hinweis", e);
+        melde("warnung", "Apple-Look", "Glas (backdrop-filter) außerhalb von Kopfleiste, Menü, Befehlsleiste, Hinweis oder Bereichsfläche", e);
       if (/polygon/.test(s.clipPath)) melde("fehler", "Apple-Look", "schräge Ecken (clip-path polygon)", e);
       if (/repeating-(linear|radial)-gradient/.test(s.backgroundImage)) melde("fehler", "Apple-Look", "Raster oder Scanlinien (repeating-gradient)", e);
       for (const sch of [s.boxShadow, s.textShadow]) {
@@ -306,6 +375,7 @@ async function pixelKontrast(page) {
     const el = page.locator(sel).first();
     try {
       await el.scrollIntoViewIfNeeded({ timeout: 1500 });
+      await el.evaluate((e) => e.scrollIntoView({ block: "center" }));
       const info = await el.evaluate((e) => {
         const c = getComputedStyle(e), r = e.getBoundingClientRect();
         const gross = parseFloat(c.fontSize) >= 24 || (parseFloat(c.fontSize) >= 18.66 && Number(c.fontWeight) >= 700);
@@ -425,12 +495,12 @@ const PROBEN = {
   "/gut.html": `${KOPF}<style>:root{--bg:#08080a;--text:#f5f5f7;--akzent:#64d2ff}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,system-ui,sans-serif}
 header{position:sticky;top:0;padding:12px 16px;backdrop-filter:blur(20px);background:rgba(30,30,34,.6)}main{max-width:640px;margin:0 auto;padding:16px}
 button{min-height:44px;min-width:44px;padding:10px 16px;border:0;border-radius:12px;background:var(--akzent);color:#00131c;font:600 16px system-ui}:focus-visible{outline:2px solid var(--akzent)}
-ul{list-style:none;padding:0;margin:16px 0}li{padding:12px 16px;border-radius:14px;background:#161618;margin-bottom:8px}label{display:block;margin:8px 0}input{min-height:44px;width:100%;padding:8px 12px;border-radius:10px;border:1px solid #444;background:#161618;color:#fff;box-sizing:border-box}</style></head>
-<body><header><h1>Heute</h1></header><main><ul><li>Training 18 Uhr</li><li>BWL lernen</li></ul><label>Notiz<input></label><button>Speichern</button></main></body></html>`,
+ul{list-style:none;padding:0;margin:16px 0}li{padding:12px 16px;border-radius:14px;background:#161618;margin-bottom:8px}label{display:block;margin:8px 0}input{min-height:44px;width:100%;padding:8px 12px;border-radius:10px;border:1px solid #444;background:#161618;color:#fff;box-sizing:border-box;font:inherit}@media (hover:hover){li:hover{background:#1c1c1f}}</style></head>
+<body><header><h1>Heute</h1></header><main><ul><li>Training 18 Uhr</li><li>BWL lernen</li></ul><label>Notiz<input></label><label>Betrag<input inputmode="decimal"></label><button>Speichern</button></main></body></html>`,
   "/schlecht.html": `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Probe</title><style>body{margin:0;background:#fff;color:#000;font:16px Georgia}
-.breit{width:900px;height:20px}.grau{color:#bbb}.mini{width:20px;height:20px;padding:0;border:0;background:#0a84ff;color:#fff}.label{text-transform:uppercase;letter-spacing:.3em;font-size:12px}
-.glow{box-shadow:0 0 24px rgba(0,255,200,.9);padding:8px}.schraeg{clip-path:polygon(0 0,100% 0,95% 100%,0 100%);background:#333;color:#fff;padding:8px}.decke{position:relative}.decke::after{content:"";position:absolute;inset:0}</style></head>
-<body><div class="breit"></div><p class="grau">Kaum lesbar</p><button class="mini"></button><span class="label">Status</span><div class="glow">Leuchten</div><div class="schraeg">Ecke</div><button>Weiter →</button><button>🔥 Los</button><img src="fehlt.png"><input placeholder="Name"><ul style="width:320px;padding:0"><li style="display:grid;grid-template-columns:64px 1fr auto;list-style:none"><span>Keine offenen Leads. Erzähl Nox von einem neuen.</span></li></ul><div style="display:flex;gap:4px"><button style="width:48px;height:48px;white-space:nowrap;overflow:visible">Übermorgen</button><button style="width:48px;height:48px">Mi</button></div></body></html>`,
+.breit{width:900px;height:20px}.voll{height:100vh;max-height:40px}.grau{color:#bbb}.mini{width:20px;height:20px;padding:0;border:0;background:#0a84ff;color:#fff}.label{text-transform:uppercase;letter-spacing:.3em;font-size:12px}
+.glow{box-shadow:0 0 24px rgba(0,255,200,.9);padding:8px}.schraeg{clip-path:polygon(0 0,100% 0,95% 100%,0 100%);background:#333;color:#fff;padding:8px}.decke{position:relative}.zieh{transition:width .3s}.zieh:hover{color:red}.decke::after{content:"";position:absolute;inset:0}</style></head>
+<body><div class="breit"></div><section class="voll"></section><small style="font-weight:200;font-size:12px">Kleingedrucktes</small><button style="width:90px;min-height:48px">Jetzt Termin anfragen</button><p class="grau">Kaum lesbar</p><button class="mini"></button><span class="label">Status</span><div class="glow">Leuchten</div><div class="schraeg">Ecke</div><button>Weiter →</button><button>🔥 Los</button><img src="fehlt.png"><input placeholder="Name"><label>Betrag in Euro<input class="zieh"></label><ul style="width:320px;padding:0"><li style="display:grid;grid-template-columns:64px 1fr auto;list-style:none"><span>Keine offenen Leads. Erzähl Nox von einem neuen.</span></li></ul><div style="display:flex;gap:4px"><button style="width:48px;height:48px;white-space:nowrap;overflow:visible">Übermorgen</button><button style="width:48px;height:48px">Mi</button></div></body></html>`,
 };
 
 async function selbsttest() {
@@ -441,10 +511,14 @@ async function selbsttest() {
   const erwartet = ["Überlauf", "Kontrast", "Trefferfläche", "Barrierefreiheit", "Apple-Look", "Kaputt"];
   const fehlt = erwartet.filter((a) => !schlecht.some((b) => b.art === a));
   const texte = schlecht.map((b) => b.text).join(" | ");
-  const regeln = ["schräge Ecken", "farbiger Glow", "gesperrte Großbuchstaben", "Emoji", "Pfeil im Knopf", "Zoomen ist gesperrt", "lang> fehlt", "aus seinem Kasten", "obwohl"].filter((t) => !texte.includes(t));
+  const warn = seiten[1].ergebnisse.flatMap((e) => e.befunde.filter((b) => b.stufe === "warnung")).map((b) => b.text).join(" | ");
+  const feinGut = seiten[0].ergebnisse.flatMap((e) => e.befunde).filter((b) => ["Feinschliff", "Handy", "Bewegung"].includes(b.art));
+  const fein = ["100vh", "Knopftext bricht", "dünne Schrift", "Hover-Regeln", "statt transform", "Zahlenfeld"].filter((t) => !warn.includes(t));
+  if (fein.length || feinGut.length) console.error("Feinschliff falsch:", fein, feinGut);
+  const regeln = ["schräge Ecken", "farbiger Glow", "gesperrte Großbuchstaben", "Emoji", "Pfeil im Knopf", "Zoomen ist gesperrt", "lang> fehlt", "aus seinem Kasten", "obwohl", "zoomt das iPhone"].filter((t) => !texte.includes(t));
   if (gut.length) console.error("Gute Probe hat Fehler:", gut);
   if (fehlt.length || regeln.length) console.error("Schlechte Probe, nicht erkannt:", fehlt, regeln);
-  const ok = !gut.length && !fehlt.length && !regeln.length;
+  const ok = !gut.length && !fehlt.length && !regeln.length && !fein.length && !feinGut.length;
   console.log(ok ? `Selbsttest grün: gute Probe 0 Fehler, schlechte Probe ${schlecht.length} Fehler erkannt.` : "Selbsttest ROT");
   return ok;
 }
