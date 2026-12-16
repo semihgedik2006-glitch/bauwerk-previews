@@ -18,4 +18,6 @@ Gemessen: waagerechter Überlauf, Trefferflächen (Handy und Tablet 44 × 44 px,
 
 Externe Dienste (Karten, Schriften) fallen in dieser Umgebung oft aus und erscheinen als Warnung, nicht als Fehler. Gewollte Meldungen über `--vorher datei.mjs` mit `export const erlaubt = [/…/]` ausnehmen.
 
+Neu seit 16.12.: Fehler bei Eingabefeldern unter 16 px (iPhone zoomt), Warnungen für fehlende Handy-Tastatur (`inputmode`, `type="email"`, `one-time-code`), Hover außerhalb `@media (hover: hover)`, Menüs ohne `overscroll-behavior: contain`, Übergänge auf Größe statt `transform`, Zahlen ohne `tabular-nums` und gerade Anführungszeichen. Die ganzen Regeln, auch was kein Skript prüft: `docs/design-regeln.md`.
+
 Selbsttest: `node tools/design-pruefung.mjs --selbsttest`.
