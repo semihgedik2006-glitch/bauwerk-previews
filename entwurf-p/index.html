@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0d141c">
+<title>Entwurf</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html{background:#0d141c;color-scheme:dark}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;color:#fff;font:400 18px/1.5 -apple-system,system-ui,Arial,sans-serif}
+form{width:100%;max-width:380px;display:grid;gap:16px}h1{margin:0;font-size:34px;line-height:1.1;letter-spacing:-.02em}p{margin:0;color:#b9c4cd}
+label{font-weight:600;margin-top:8px}input[type=text],input[type=password]{width:100%;min-height:58px;padding:10px 16px;border:1px solid #71808d;border-radius:10px;background:#17222e;color:#fff;font:500 18px ui-monospace,Menlo,monospace}
+.z{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;font-weight:400;cursor:pointer}.z input{width:22px;height:22px;margin:0;accent-color:#ffd98a}
+button{min-height:58px;border:0;border-radius:10px;background:#ffd98a;color:#101820;font:650 18px/1 -apple-system,system-ui,Arial,sans-serif;cursor:pointer;transition:transform .16s}button:active{transform:scale(.97)}button:disabled{opacity:.7}
+#m{min-height:27px;color:#ffb3a3}:focus-visible{outline:2px solid #ffd98a;outline-offset:3px}.lade form{visibility:hidden}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body class="lade">
+<form id="t"><h1>Entwurf</h1><p>Diese Seite ist noch nicht öffentlich.</p>
+<input type="text" name="username" value="entwurf" autocomplete="username" hidden>
+<label for="p">Passwort</label><input id="p" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<label class="z"><input type="checkbox" id="z">Passwort anzeigen</label>
+<button id="k">Ansehen</button><div id="m" role="alert"></div></form>
+<noscript><p>Bitte JavaScript einschalten.</p></noscript>
+<script>
+(()=>{
+const SALZ="VyAbcg/IIeryH5yQakS9wA==",RUNDEN=600000,S="entwurf-p";
+const $=i=>document.getElementById(i),b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+let paket;const hol=()=>paket||=fetch("inhalt.bin?9aedf16c0f").then(r=>{if(!r.ok)throw Error("netz");return r.arrayBuffer()}).catch(e=>{paket=null;throw Error("netz")});
+const merk=v=>{for(const o of["localStorage","sessionStorage"])try{v===null?window[o].removeItem(S):window[o].setItem(S,v);if(v)return}catch{}};
+const lies=()=>{for(const o of["localStorage","sessionStorage"])try{const v=window[o].getItem(S);if(v)return v}catch{}};
+async function auf(roh){
+  const k=await crypto.subtle.importKey("raw",roh,"AES-GCM",false,["decrypt"]),d=await hol();
+  const klar=await crypto.subtle.decrypt({name:"AES-GCM",iv:new Uint8Array(d,0,12)},k,new Uint8Array(d,12));
+  const n=new DataView(klar).getUint32(0),kopf=JSON.parse(new TextDecoder().decode(new Uint8Array(klar,4,n)));
+  const url={};for(const[f,[a,l,t]]of Object.entries(kopf.dateien))url[f]=URL.createObjectURL(new Blob([new Uint8Array(klar,4+n+a,l)],{type:t}));
+  const ein=s=>s.replace(/@@F:([^@]+)@@/g,(_,f)=>url[f]);
+  const txt=(s,t)=>URL.createObjectURL(new Blob([ein(s)],{type:t}));
+  for(const[f,[s,t]]of Object.entries(kopf.texte))url[f]=txt(s,t);
+  const q=new URLSearchParams(location.search).get("s"),seite=kopf.seiten[q]||kopf.seiten.index;
+  const ort=location.hash;
+  document.open();document.write(ein(seite));document.close();
+  if(ort.length>1)setTimeout(()=>{const z=document.getElementById(ort.slice(1));z&&z.scrollIntoView({behavior:"instant"})},150);
+}
+const zeig=()=>{document.body.classList.remove("lade");hol().catch(()=>{})};
+$("z").onchange=e=>{$("p").type=e.target.checked?"text":"password"};
+$("t").onsubmit=async e=>{e.preventDefault();$("k").disabled=true;$("m").textContent="";$("k").textContent="Einen Moment";
+  try{
+    const w=$("p").value.trim().toLowerCase();
+    const m=await crypto.subtle.importKey("raw",new TextEncoder().encode(w),"PBKDF2",false,["deriveBits"]);
+    const roh=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:b(SALZ),iterations:RUNDEN},m,256));
+    const v=btoa(String.fromCharCode(...roh));merk(v);await auf(roh);
+  }catch(f){merk(null);$("m").textContent=f.message==="netz"?"Keine Verbindung. Bitte versuch es noch einmal.":"Das Passwort stimmt nicht.";$("k").disabled=false;$("k").textContent="Ansehen";$("p").select()}
+};
+const v=lies();if(v)auf(b(v)).catch(f=>{if(f.message!=="netz")merk(null);zeig()});else zeig();
+})();
+</script>
+</body>
+</html>
